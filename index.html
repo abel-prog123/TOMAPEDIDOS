@@ -4398,115 +4398,145 @@ function _codProd(p){
 }
 
 // ── PDF DE COTIZACIÓN (formato con logo y IGV desglosado) ──
+// Todo el texto en azul, gris o negro: nada en dorado/amarillo, que en
+// impresión y en pantallas de celular se lee mal.
+function _fechaPE(f){
+  var m=String(f||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m?(m[3]+'/'+m[2]+'/'+m[1]):(f||'');
+}
 function cotPDF(silencioso){
   if(!cotActual) return null;
   var jsPDF=window.jspdf.jsPDF;
   var doc=new jsPDF({unit:'mm',format:'a4'});
-  var N=[23,42,84], G=[191,146,42];   // azul y dorado de la marca
+  var N=[23,42,84];                    // azul de la marca
+  var TX=[35,35,35], GR=[105,105,105];
   var c=cotActual;
   var cl=clis.find(function(x){return x.id===c.cliente_id;})||{};
+  var LH=3.4;                          // alto de línea a 7 pt
+  var Y_MAX=272;                       // límite antes del pie de página
 
   // Logo
   try{ doc.addImage(LOGO_B64,'JPEG',12,10,52,15); }
-  catch(e){ doc.setFont('helvetica','bold');doc.setFontSize(16);doc.setTextColor(N[0],N[1],N[2]);doc.text('FROSTECH',12,20); }
+  catch(e){ doc.setFont('helvetica','bold');doc.setFontSize(16);doc.setTextColor(N[0],N[1],N[2]);doc.text(EMPRESA.nombre,12,20); }
 
-  // Datos de la empresa
+  // Datos de la empresa (sin teléfono: depende del vendedor)
   doc.setFont('helvetica','normal');doc.setFontSize(7);doc.setTextColor(90,90,90);
-  // Sin telefono: el celular depende del vendedor que cotiza, y el
-  // vendedor ya figura en el recuadro de la derecha.
-  doc.text(['QUIMTEK INDUSTRIAL GROUP S.A.C.',
-            EMPRESA.dir,
-            EMPRESA.emailVentas],12,29);
+  doc.text(['QUIMTEK INDUSTRIAL GROUP S.A.C.',EMPRESA.dir,EMPRESA.emailVentas],12,29);
 
   // Caja de cotización
   doc.setFillColor(N[0],N[1],N[2]); doc.rect(140,10,58,26,'F');
-  doc.setFont('helvetica','bold');doc.setFontSize(8.5);doc.setTextColor(255,255,255);
-  doc.text('R.U.C. 20614298571',169,16,{align:'center'});
+  doc.setFont('helvetica','bold');doc.setTextColor(255,255,255);
+  doc.setFontSize(8.5);doc.text('R.U.C. 20614298571',169,16,{align:'center'});
   doc.setFontSize(10);doc.text('COTIZACIÓN',169,23,{align:'center'});
-  doc.setFontSize(11);doc.setTextColor(G[0],G[1],G[2]);doc.text(c.numero||'',169,31,{align:'center'});
+  doc.setFontSize(12);doc.text(c.numero||'',169,31,{align:'center'});
 
-  // Cliente / datos
+  // ── Cliente: el alto de la caja crece con el texto, nada se pisa ──
+  doc.setFont('helvetica','normal');doc.setFontSize(7);
+  var lnCli=[];
+  lnCli=lnCli.concat(doc.splitTextToSize('RUC / DNI:  '+(cl.dni_ruc||'—'),104));
+  lnCli=lnCli.concat(doc.splitTextToSize('DENOMINACIÓN:  '+_cotCliente(c).replace('Sin cliente','—'),104));
+  var _dir=(c.direccion!=null?c.direccion:(cl.direccion||'')).trim();
+  if(_dir) lnCli=lnCli.concat(doc.splitTextToSize('DIRECCIÓN:  '+_dir,104));
+  var altoCaja=Math.max(26, 9.5+lnCli.length*LH+2);
   doc.setDrawColor(200,205,215);doc.setLineWidth(.3);
-  doc.rect(12,42,110,26); doc.rect(126,42,72,26);
+  doc.rect(12,42,110,altoCaja); doc.rect(126,42,72,altoCaja);
   doc.setFont('helvetica','bold');doc.setFontSize(7.5);doc.setTextColor(N[0],N[1],N[2]);
   doc.text('CLIENTE',15,47);
-  doc.setFont('helvetica','normal');doc.setFontSize(7);doc.setTextColor(40,40,40);
-  var yy=51.5;
-  doc.text('RUC / DNI:  '+(cl.dni_ruc||'—'),15,yy); yy+=4;
-  doc.text(doc.splitTextToSize('DENOMINACIÓN:  '+_cotCliente(c).replace('Sin cliente','—'),104),15,yy); yy+=4;
-  // Dirección propia de la cotización. Si está vacía, no se imprime la línea.
-  var _dir=(c.direccion!=null?c.direccion:(cl.direccion||'')).trim();
-  if(_dir) doc.text(doc.splitTextToSize('DIRECCIÓN:  '+_dir,104),15,yy);
+  doc.setFont('helvetica','normal');doc.setFontSize(7);doc.setTextColor(TX[0],TX[1],TX[2]);
+  doc.text(lnCli,15,51.5,{lineHeightFactor:1.15});
 
-  doc.setFont('helvetica','bold');doc.setFontSize(7);doc.setTextColor(N[0],N[1],N[2]);
   var y2=47;
-  [['FECHA EMISIÓN:',c.fecha||''],['FECHA VENC.:',c.fecha_vencimiento||''],
+  [['FECHA EMISIÓN:',_fechaPE(c.fecha)],['FECHA VENC.:',_fechaPE(c.fecha_vencimiento)],
    ['MONEDA:','SOLES'],['VENDEDOR:',c.vendedor||'—']].forEach(function(p){
     doc.setFont('helvetica','bold');doc.setTextColor(N[0],N[1],N[2]);doc.text(p[0],129,y2);
-    doc.setFont('helvetica','normal');doc.setTextColor(40,40,40);doc.text(String(p[1]),168,y2);
+    doc.setFont('helvetica','normal');doc.setTextColor(TX[0],TX[1],TX[2]);doc.text(String(p[1]),164,y2);
     y2+=5;
   });
 
-  // Tabla
-  var y=75;
-  doc.setFillColor(N[0],N[1],N[2]);doc.rect(12,y,186,7,'F');
-  doc.setFont('helvetica','bold');doc.setFontSize(7);doc.setTextColor(255,255,255);
-  doc.text('CANT.',16,y+4.7); doc.text('COD.',30,y+4.7); doc.text('DESCRIPCIÓN',50,y+4.7);
-  doc.text('P/U',158,y+4.7,{align:'right'}); doc.text('IMPORTE',195,y+4.7,{align:'right'});
-  y+=7;
-  doc.setFont('helvetica','normal');doc.setTextColor(35,35,35);
+  // ── Tabla. Columnas sin cruces:
+  //    CANT 12-26 | COD 28-48 | DESCRIPCIÓN 50-140 | P/U →162 | IMPORTE →195
+  var X_DESC=50, W_DESC=88;
+  function cabecera(y){
+    doc.setFillColor(N[0],N[1],N[2]);doc.rect(12,y,186,7,'F');
+    doc.setFont('helvetica','bold');doc.setFontSize(7);doc.setTextColor(255,255,255);
+    doc.text('CANT.',19,y+4.7,{align:'center'}); doc.text('CÓD.',28,y+4.7);
+    doc.text('DESCRIPCIÓN',X_DESC,y+4.7);
+    doc.text('P/U',162,y+4.7,{align:'right'}); doc.text('IMPORTE',195,y+4.7,{align:'right'});
+    return y+7;
+  }
+  function nuevaPagina(conCabecera){
+    doc.addPage(); var y=15;
+    return conCabecera?cabecera(y):y;
+  }
+  var y=cabecera(Math.max(75,42+altoCaja+7));
   var tot=0, rebTot=0, alt=false;
   cotDets.forEach(function(d){
     var p=prods.find(function(x){return x.id===d.producto_id;})||{nombre:d.producto_id};
-    var nom=doc.splitTextToSize(p.nombre||'',104);
-    var alto=Math.max(6.5,nom.length*3.6+2.5);
-    if(y+alto>250){ doc.addPage(); y=20; }
+    doc.setFont('helvetica','normal');doc.setFontSize(7);
+    var nom=doc.splitTextToSize(p.nombre||'',W_DESC);
+    var cant=parseFloat(d.cantidad||0);
+    var pl=parseFloat(d.precio_lista||0), pf=parseFloat(d.precio_final||0);
+    var reb=Math.max(0,pl-pf)*cant;
+    // El alto reserva una línea propia para el descuento: ya no se superpone
+    var alto=nom.length*LH+(reb>0?LH:0)+3.2;
+    if(y+alto>Y_MAX){ y=nuevaPagina(true); alt=false; }
+    doc.setFont('helvetica','normal');doc.setFontSize(7);
     if(alt){ doc.setFillColor(246,248,251); doc.rect(12,y,186,alto,'F'); }
     alt=!alt;
-    doc.setFontSize(7);
-    doc.text(String(parseFloat(d.cantidad||0)),19,y+4.5,{align:'right'});
-    doc.text(_codProd(p),30,y+4.5);
-    doc.text(nom,50,y+4.5);
-    doc.text(parseFloat(d.precio_final||0).toFixed(2),158,y+4.5,{align:'right'});
-    doc.text(parseFloat(d.total||0).toFixed(2),195,y+4.5,{align:'right'});
-    var reb=Math.max(0,parseFloat(d.precio_lista||0)-parseFloat(d.precio_final||0))*parseFloat(d.cantidad||0);
+    var yb=y+4.3;
+    doc.setTextColor(TX[0],TX[1],TX[2]);
+    doc.text(String(cant),19,yb,{align:'center'});
+    doc.text(_codProd(p),28,yb);
+    doc.text(nom,X_DESC,yb,{lineHeightFactor:1.15});
+    doc.text(pf.toFixed(2),162,yb,{align:'right'});
+    doc.text(parseFloat(d.total||0).toFixed(2),195,yb,{align:'right'});
     if(reb>0){
-      doc.setTextColor(150,110,20);doc.setFontSize(6.2);
-      doc.text('Precio lista S/ '+parseFloat(d.precio_lista||0).toFixed(2)+'  —  descuento S/ '+reb.toFixed(2),50,y+alto-1.2);
-      doc.setTextColor(35,35,35);
+      doc.setFont('helvetica','italic');doc.setFontSize(6.3);doc.setTextColor(GR[0],GR[1],GR[2]);
+      doc.text('Precio lista S/ '+pl.toFixed(2)+'  ·  descuento S/ '+reb.toFixed(2),X_DESC,yb+nom.length*LH);
     }
     rebTot+=reb; tot+=parseFloat(d.total||0);
     y+=alto;
   });
-  doc.setDrawColor(200,205,215);doc.line(12,y,198,y);
+  doc.setDrawColor(200,205,215);doc.setLineWidth(.3);doc.line(12,y,198,y);
 
-  // Totales: los precios YA incluyen IGV, acá se desglosa
+  // ── Totales (los precios YA incluyen IGV, acá se desglosa) ──
+  var altoTot=(rebTot>0?5:0)+5+1.5+8;
   y+=6;
-  if(y>245){ doc.addPage(); y=20; }
+  if(y+altoTot>Y_MAX){ y=nuevaPagina(false)+4; }
   var grav=tot/1.18, igv=tot-grav;
-  doc.setFontSize(7.5);
+  doc.setFont('helvetica','normal');doc.setFontSize(7.5);doc.setTextColor(GR[0],GR[1],GR[2]);
   if(rebTot>0){
-    doc.setTextColor(150,110,20);doc.setFont('helvetica','bold');
-    doc.text('Descuento total aplicado',150,y,{align:'right'});
+    doc.text('Descuento incluido',160,y,{align:'right'});
     doc.text('S/  '+rebTot.toFixed(2),195,y,{align:'right'}); y+=5;
-    doc.setTextColor(60,60,60);
   }
-  doc.setFont('helvetica','normal');doc.setTextColor(60,60,60);
-  doc.text('Op. gravada',150,y,{align:'right'});   doc.text('S/  '+grav.toFixed(2),195,y,{align:'right'}); y+=5;
-  doc.text('IGV 18%',150,y,{align:'right'});        doc.text('S/  '+igv.toFixed(2),195,y,{align:'right'}); y+=1.5;
-  doc.setFillColor(N[0],N[1],N[2]);doc.rect(120,y,78,8,'F');
+  doc.setTextColor(60,60,60);
+  doc.text('Op. gravada',160,y,{align:'right'});   doc.text('S/  '+grav.toFixed(2),195,y,{align:'right'}); y+=5;
+  doc.text('IGV 18%',160,y,{align:'right'});        doc.text('S/  '+igv.toFixed(2),195,y,{align:'right'}); y+=1.5;
+  doc.setFillColor(N[0],N[1],N[2]);doc.rect(126,y,72,8,'F');
   doc.setFont('helvetica','bold');doc.setFontSize(9.5);doc.setTextColor(255,255,255);
-  doc.text('TOTAL',150,y+5.5,{align:'right'});      doc.text('S/  '+tot.toFixed(2),195,y+5.5,{align:'right'});
-  y+=14;
+  doc.text('TOTAL',160,y+5.5,{align:'right'});      doc.text('S/  '+tot.toFixed(2),195,y+5.5,{align:'right'});
+  y+=15;
 
+  // ── Condiciones (salta de página si no entran) ──
   if(c.condiciones){
-    doc.setFont('helvetica','bold');doc.setFontSize(7);doc.setTextColor(N[0],N[1],N[2]);
+    doc.setFont('helvetica','normal');doc.setFontSize(7);
+    var lc=doc.splitTextToSize(c.condiciones,186);
+    if(y+4+lc.length*LH>Y_MAX){ y=nuevaPagina(false)+4; }
+    doc.setFont('helvetica','bold');doc.setTextColor(N[0],N[1],N[2]);
     doc.text('CONDICIONES',12,y); y+=4;
     doc.setFont('helvetica','normal');doc.setTextColor(70,70,70);
-    doc.text(doc.splitTextToSize(c.condiciones,186),12,y);
+    doc.text(lc,12,y,{lineHeightFactor:1.15});
   }
-  doc.setFontSize(6.5);doc.setTextColor(140,140,140);
-  doc.text('Los precios unitarios incluyen IGV.  ·  '+EMPRESA.nombre+'  ·  Tecnología que protege, rendimiento que impulsa',105,288,{align:'center'});
+
+  // ── Pie en todas las páginas ──
+  var np=doc.getNumberOfPages();
+  for(var i=1;i<=np;i++){
+    doc.setPage(i);
+    doc.setDrawColor(220,224,230);doc.setLineWidth(.2);doc.line(12,281,198,281);
+    doc.setFont('helvetica','normal');doc.setFontSize(6.5);doc.setTextColor(140,140,140);
+    doc.text('Los precios unitarios incluyen IGV.  ·  '+EMPRESA.nombre+'  ·  Tecnología que protege, rendimiento que impulsa',105,286,{align:'center'});
+    if(np>1) doc.text((c.numero||'')+'  ·  Página '+i+' de '+np,198,291,{align:'right'});
+  }
 
   if(silencioso) return doc;
   doc.save((c.numero||'Cotizacion')+'.pdf');
@@ -4944,7 +4974,7 @@ var TOL_PAGO=0.50;
 // Se muestra en la pantalla de ingreso y en Inicio. Sirve para
 // saber de un vistazo si el navegador esta usando la ultima
 // subida o una copia vieja guardada en cache.
-var APP_VER='2026-11-26';
+var APP_VER='2026-12-15';
 function pintarVersion(){
   ['appVer','appVerInicio'].forEach(function(id){
     var el=document.getElementById(id);
