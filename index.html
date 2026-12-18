@@ -4974,7 +4974,7 @@ var TOL_PAGO=0.50;
 // Se muestra en la pantalla de ingreso y en Inicio. Sirve para
 // saber de un vistazo si el navegador esta usando la ultima
 // subida o una copia vieja guardada en cache.
-var APP_VER='2026-12-15';
+var APP_VER='2026-12-18';
 function pintarVersion(){
   ['appVer','appVerInicio'].forEach(function(id){
     var el=document.getElementById(id);
@@ -6500,6 +6500,65 @@ function busqStock(id, fn){
   if(e2){ e2.value=val; e2.focus(); try{ e2.setSelectionRange(caret,caret); }catch(_){} }
 }
 
+// Lista de productos a Excel. Costo, margen y valor del stock solo
+// para el gerente: un vendedor no debería poder bajarse los costos.
+async function exportarProductos(){
+  if(!prods.length){ toast('No hay productos','err'); return; }
+  toast('Generando Excel...','ok');
+  var esGer=sesion&&sesion.rol==='gerente';
+  var dets=[]; try{ dets=await sbGet('detalle_ventas')||[]; }catch(e){}
+  _ensureExcelJS(async function(){
+    try{
+      function r2(x){ return Math.round((parseFloat(x)||0)*100)/100; }
+      // Ventas de los últimos 90 días por producto (sin anuladas)
+      var desde=new Date(); desde.setDate(desde.getDate()-90);
+      var vOk={};
+      ventas.forEach(function(v){
+        if(v.estado==='ANULADO') return;
+        var f=v.fecha||v.created_at; if(!f) return;
+        if(new Date(String(f).substring(0,10)+'T00:00:00')>=desde) vOk[v.id]=true;
+      });
+      var V={};
+      dets.forEach(function(d){
+        if(!vOk[d.venta_id]) return;
+        var k=d.producto_id; if(!V[k]) V[k]={u:0,s:0};
+        V[k].u+=parseFloat(d.cantidad||0); V[k].s+=parseFloat(d.total||0);
+      });
+      var cab=['CODIGO','PRODUCTO','CATEGORIA','UNIDAD','PRECIO (con IGV)'];
+      if(esGer) cab=cab.concat(['COSTO','MARGEN % (sobre precio sin IGV)']);
+      cab=cab.concat(['STOCK','STOCK MINIMO']);
+      if(esGer) cab.push('VALOR DEL STOCK (a costo)');
+      cab=cab.concat(['TIENE RECETA','UNID. VENDIDAS 90 DIAS','VENTAS 90 DIAS S/','ESTADO','ID']);
+      var arr=prods.slice().sort(function(a,b){
+        return ((a.categoria||'')+(a.nombre||'')).localeCompare((b.categoria||'')+(b.nombre||''));
+      });
+      var aoa=[cab], tag=[null], valTot=0;
+      arr.forEach(function(p){
+        var pr=parseFloat(p.precio||0), co=parseFloat(p.costo||0);
+        var st=parseFloat(p.stock_actual||0), neto=pr/1.18;
+        var mg=(neto>0&&co>0)?r2((neto-co)/neto*100):'';
+        var f=[_codProd(p),p.nombre||'',p.categoria||'',p.unidad||'UND',r2(pr)];
+        if(esGer) f=f.concat([co>0?Math.round(co*10000)/10000:'',mg]);
+        f=f.concat([st,parseFloat(p.stock_minimo||0)]);
+        if(esGer){ var vs=co>0&&st>0?r2(st*co):0; valTot+=vs; f.push(vs); }
+        var vv=V[p.id]||{u:0,s:0};
+        f=f.concat([tieneReceta(p.id)?'SI':'NO',vv.u,r2(vv.s),p.activo===false?'INACTIVO':'ACTIVO',p.id]);
+        aoa.push(f);
+        tag.push(esGer&&!(co>0)?'SIN_COSTO':(esGer&&mg!==''&&mg<0?'MC_NEGATIVO':(esGer&&mg!==''&&mg<20?'MC_BAJO':null)));
+      });
+      if(esGer){
+        var tot=new Array(cab.length).fill('');
+        tot[1]='TOTAL VALOR DEL STOCK'; tot[cab.indexOf('VALOR DEL STOCK (a costo)')]=r2(valTot);
+        aoa.push(tot); tag.push(null);
+      }
+      var anchos=cab.map(function(h){ return h==='PRODUCTO'?46:(h==='ID'?14:Math.max(11,Math.min(h.length+2,20))); });
+      await _escribirLibroExcel([{nombre:'Productos',aoa:aoa,anchos:anchos,
+        color:function(f,i){ return tag[i]||null; }}],'Productos_'+hoy()+'.xlsx');
+      toast('✓ Excel de productos descargado','ok');
+    }catch(e){ toast('Error al exportar: '+e.message,'err'); }
+  });
+}
+
 function renderStockProds(){
   const el=document.getElementById('stock-productos');
   // Alertas
@@ -6512,6 +6571,7 @@ function renderStockProds(){
   }
   html+=`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
     <span style="font-size:.72rem;font-weight:800;color:var(--mu);text-transform:uppercase;">Inventario (${filtrados.length})</span>
+    <button onclick="exportarProductos()" style="display:flex;align-items:center;gap:5px;padding:6px 12px;background:#15803d;color:#fff;border:none;border-radius:10px;font-family:inherit;font-size:.78rem;font-weight:800;cursor:pointer;">📊 Excel</button>
   </div>
   <input type="text" id="busq-stock-prod" placeholder="🔍 Buscar producto..." oninput="busqStock('busq-stock-prod',renderStockProds)"
     style="width:100%;padding:9px 14px;border:1.5px solid var(--bdr);border-radius:12px;font-family:inherit;font-size:.88rem;margin-bottom:10px;outline:none;box-sizing:border-box;">`;
